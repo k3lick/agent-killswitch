@@ -75,11 +75,28 @@ status object and never throws (Python: `ks.status()` returns a dict).
 
 ## The daemon + dashboard
 
+### Linux (bash)
+
 ```bash
-bash install.sh            # Linux / macOS / Termux — starts in background
+bash install.sh            # starts in background
 # or: bash install.sh --foreground
 # or (Node): node node/daemon.js
-# Windows: .\install.ps1
+```
+
+### macOS
+
+```bash
+bash install.sh            # starts in background
+# or: bash install.sh --foreground
+# or (Node): node node/daemon.js
+```
+
+Needs `python3` (if missing: `xcode-select --install` or `brew install python`); the script installs Python via Homebrew when available.
+
+### Windows (PowerShell)
+
+```powershell
+.\install.ps1
 ```
 
 Then open **http://127.0.0.1:8734/** — big STOP / RESUME buttons, current
