@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-killswitch"
+version = "1.0.0"
+description = "A kill switch for AI agents: STOP file + env var + HTTP endpoint, checked before every tool call. Stdlib only."
+readme = { text = "See the repository README.", content-type = "text/plain" }
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Kelick (Obi Emeka)" }]
+keywords = ["ai-agents", "kill-switch", "safety", "guardrails"]
+dependencies = []
+
+[project.scripts]
+agent-killswitch = "agent_killswitch.daemon:main"
+
+[tool.setuptools]
+packages = ["agent_killswitch"]

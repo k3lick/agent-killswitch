@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+STOP
+*.pid
+*.log
+*.log.err
+audit.jsonl
+node_modules/
+.DS_Store

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-killswitch</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #1a1d24; --text: #e8eaf0; --muted: #9aa3b2;
+    --red: #d93b3b; --red-dark: #a82a2a; --green: #2f9e5f; --green-dark: #227a48;
+    --border: #2b2f3a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+  .state {
+    border-radius: 14px; padding: 22px; text-align: center; margin-bottom: 16px;
+    border: 1px solid var(--border);
+  }
+  .state .big { font-size: 34px; font-weight: 800; letter-spacing: 1px; }
+  .state .detail { color: var(--muted); font-size: 14px; margin-top: 6px; word-break: break-all; }
+  .state.running { background: #12241a; }
+  .state.running .big { color: #4ade80; }
+  .state.stopped { background: #2a1214; }
+  .state.stopped .big { color: #f87171; }
+  .state.unknown { background: var(--card); }
+  .buttons { display: flex; gap: 12px; margin-bottom: 20px; }
+  button {
+    flex: 1; border: 0; border-radius: 14px; padding: 20px 12px;
+    font-size: 20px; font-weight: 700; color: #fff; cursor: pointer;
+  }
+  button:active { transform: scale(0.99); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #btn-stop { background: var(--red); }
+  #btn-stop:hover:not(:disabled) { background: var(--red-dark); }
+  #btn-resume { background: var(--green); }
+  #btn-resume:hover:not(:disabled) { background: var(--green-dark); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td.ts { white-space: nowrap; color: var(--muted); }
+  .ev-stop { color: #f87171; font-weight: 700; }
+  .ev-resume { color: #4ade80; font-weight: 700; }
+  .ev-remote_stop { color: #fbbf24; font-weight: 700; }
+  .meta { font-size: 13px; color: var(--muted); line-height: 1.7; word-break: break-all; }
+  .meta b { color: var(--text); font-weight: 600; }
+  .note { font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .err { color: #f87171; font-size: 14px; min-height: 20px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>agent-killswitch</h1>
+  <p class="sub">Stop any agent that checks this switch before its tool calls.</p>
+
+  <div id="state" class="state unknown">
+    <div class="big" id="state-big">…</div>
+    <div class="detail" id="state-detail">loading</div>
+  </div>
+
+  <div class="err" id="err"></div>
+
+  <div class="buttons">
+    <button id="btn-stop">■ STOP</button>
+    <button id="btn-resume">▶ RESUME</button>
+  </div>
+
+  <div class="card">
+    <h2>Daemon</h2>
+    <div class="meta" id="daemon-meta">—</div>
+  </div>
+
+  <div class="card">
+    <h2>Audit log</h2>
+    <table>
+      <thead><tr><th>Time (UTC)</th><th>Event</th><th>Source</th><th>Detail</th></tr></thead>
+      <tbody id="audit-body"><tr><td colspan="4">loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <p class="note">
+    Agents check this switch before every tool call. A stop issued
+    <em>before</em> an agent started is ignored by that agent (the stale-stop
+    rule), so to halt an agent that started after the last stop, press
+    RESUME then STOP again. Resuming never happens automatically.
+  </p>
+</div>
+
+<script>
+(function () {
+  var stateEl = document.getElementById('state');
+  var bigEl = document.getElementById('state-big');
+  var detailEl = document.getElementById('state-detail');
+  var errEl = document.getElementById('err');
+  var metaEl = document.getElementById('daemon-meta');
+  var auditBody = document.getElementById('audit-body');
+  var btnStop = document.getElementById('btn-stop');
+  var btnResume = document.getElementById('btn-resume');
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderStatus(st) {
+    if (st.stopped) {
+      stateEl.className = 'state stopped';
+      bigEl.textContent = 'STOPPED';
+      detailEl.textContent = 'since ' + (st.stopped_at || 'unknown');
+      btnStop.disabled = true;
+      btnResume.disabled = false;
+    } else {
+      stateEl.className = 'state running';
+      bigEl.textContent = 'RUNNING';
+      detailEl.textContent = 'no stop signal — agents may run';
+      btnStop.disabled = false;
+      btnResume.disabled = true;
+    }
+    var remote = st.remote || {};
+    metaEl.innerHTML =
+      '<b>STOP file:</b> ' + esc(st.stop_file) + '<br>' +
+      '<b>Daemon started:</b> ' + esc(st.daemon_started_at) +
+      ' &nbsp;·&nbsp; <b>Uptime:</b> ' + esc(st.uptime_seconds) + 's<br>' +
+      '<b>Remote stop:</b> ' + (remote.configured
+        ? 'polling ' + esc(remote.url) + ' every ' + esc(remote.poll_seconds) + 's' +
+          (remote.last_polled_at ? ' · last polled ' + esc(remote.last_polled_at) : '')
+        : 'not configured');
+  }
+
+  function renderAudit(events) {
+    if (!events || !events.length) {
+      auditBody.innerHTML = '<tr><td colspan="4">no events yet</td></tr>';
+      return;
+    }
+    auditBody.innerHTML = events.map(function (e) {
+      return '<tr><td class="ts">' + esc(e.ts) + '</td>' +
+        '<td class="ev-' + esc(e.event) + '">' + esc(e.event) + '</td>' +
+        '<td>' + esc(e.source) + '</td>' +
+        '<td>' + esc(e.detail) + '</td></tr>';
+    }).join('');
+  }
+
+  function refresh() {
+    Promise.all([
+      fetch('/status', { cache: 'no-store' }).then(function (r) { return r.json(); }),
+      fetch('/audit', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    ]).then(function (results) {
+      errEl.textContent = '';
+      renderStatus(results[0]);
+      renderAudit(results[1].events);
+    }).catch(function () {
+      errEl.textContent = 'Cannot reach the daemon — is it running?';
+      stateEl.className = 'state unknown';
+      bigEl.textContent = 'OFFLINE';
+      detailEl.textContent = 'daemon unreachable';
+    });
+  }
+
+  function post(path) {
+    btnStop.disabled = true;
+    btnResume.disabled = true;
+    fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'dashboard' })
+    }).then(function (r) { return r.json(); })
+      .then(function () { refresh(); })
+      .catch(function () {
+        errEl.textContent = 'Request failed — is the daemon running?';
+        refresh();
+      });
+  }
+
+  btnStop.addEventListener('click', function () { post('/stop'); });
+  btnResume.addEventListener('click', function () { post('/resume'); });
+
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>
