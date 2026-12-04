@@ -14,6 +14,14 @@ endpoint), and the agent checks it before every tool call.
 
 No API keys required.
 
+## Live demo
+
+Try the dashboard in your browser: https://agent-killswitch.100kelick.workers.dev
+
+This is a hosted demo — it controls a demo state only (stored in Cloudflare
+KV), not any real agent. Pressing STOP/RESUME there changes only the demo.
+For real use, self-host the daemon (below) on your own machine.
+
 ## How it works
 
 Three stop signals, checked in order:
