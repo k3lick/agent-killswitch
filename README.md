@@ -14,13 +14,89 @@ endpoint), and the agent checks it before every tool call.
 
 No API keys required.
 
-## Live demo
+## Live service
 
-Try the dashboard in your browser: https://agent-killswitch.100kelick.workers.dev
+A hosted, working kill switch: **https://agent-killswitch.100kelick.workers.dev**
 
-This is a hosted demo — it controls a demo state only (stored in Cloudflare
-KV), not any real agent. Pressing STOP/RESUME there changes only the demo.
-For real use, self-host the daemon (below) on your own machine.
+Create a **space** — an ID + key you invent, like a username/password pair —
+then point your agents at its public status URL. You stop and resume them
+from the dashboard (or curl) with your key, from anywhere.
+
+1. **Create a space** in the dashboard above, or with curl:
+
+   ```bash
+   curl -X POST https://agent-killswitch.100kelick.workers.dev/api/spaces \
+     -H 'Content-Type: application/json' \
+     -d '{"space":"my-agent","key":"choose-a-secret-key"}'
+   ```
+
+2. **Point your agent at the poll URL** (public read, no key needed):
+
+   ```
+   https://agent-killswitch.100kelick.workers.dev/status?space=my-agent
+   ```
+
+   Python:
+
+   ```python
+   from agent_killswitch import KillSwitch, KillSwitchStopped
+
+   ks = KillSwitch(url="https://agent-killswitch.100kelick.workers.dev/status?space=my-agent")
+   try:
+       while True:
+           ks.check()                      # raises when stopped
+           result = ks.guard(my_tool, arg) # check -> run -> check
+   except KillSwitchStopped:
+       print("halted by kill switch")
+   ```
+
+   Node:
+
+   ```js
+   const { createKillSwitch, KillSwitchStopped } = require('agent-killswitch');
+
+   const ks = createKillSwitch({ url: 'https://agent-killswitch.100kelick.workers.dev/status?space=my-agent' });
+   try {
+     for (;;) {
+       await ks.check();                   // throws when stopped
+       const result = await ks.guard(myTool, arg); // check -> run -> check
+     }
+   } catch (e) {
+     if (e instanceof KillSwitchStopped) console.log('halted by kill switch');
+   }
+   ```
+
+   Either library also accepts it as an environment variable:
+   `KILLSWITCH_URL=https://agent-killswitch.100kelick.workers.dev/status?space=my-agent`
+
+3. **Stop / resume** from the dashboard, or with curl (key required):
+
+   ```bash
+   curl -X POST https://agent-killswitch.100kelick.workers.dev/stop \
+     -H 'Content-Type: application/json' \
+     -d '{"space":"my-agent","key":"choose-a-secret-key"}'
+   # same shape for /resume; audit log: GET /audit?space=my-agent&key=...
+   ```
+
+Hosted-service limits, plainly:
+
+- **Anyone who knows a space ID can read its status.** That is what makes
+  keyless agent polling work. Stopping, resuming and the audit log need
+  the key.
+- **Keys are stored only as SHA-256 hashes.** There is no account
+  recovery: lose the key and you lose control of that space — create a
+  new one. (A space can be deleted with `POST /api/spaces/delete`.)
+- **Eventual consistency.** State lives in Cloudflare KV; a stop or resume
+  can take up to ~60 seconds to be visible to every poller (in practice,
+  usually seconds). Agents poll repeatedly, so they converge — but if you
+  need instant local stops, self-host the daemon below.
+- The **stale-stop rule** still applies: a stop issued before an agent
+  started is ignored by that agent.
+
+> This replaces the earlier hosted demo (a single shared state anyone
+> could toggle). The demo state was discarded and the old unspaced
+> endpoints (`/status`, `/stop`, `/resume`, `/audit` without a space)
+> no longer exist — everything is per-space now.
 
 ## How it works
 
